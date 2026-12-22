@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulse-config
+data:
+  config.json: |
+    {
+      "interval": "15s",
+      "timeout": "5s",
+      "targets": [
+        { "name": "pulse-self", "url": "http://127.0.0.1:8080/healthz" },
+        { "name": "github", "url": "https://github.com" },
+        { "name": "devkit", "url": "https://abdulkadir-252.github.io/devkit/" }
+      ]
+    }

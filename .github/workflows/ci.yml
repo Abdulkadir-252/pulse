@@ -1,0 +1,124 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/abdulkadir-252/pulse
+
+jobs:
+  test:
+    name: Lint, test, vulnerability check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; echo "run gofmt -w ."; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: Tests with the race detector
+        run: go test -race -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1
+      - name: Known vulnerabilities (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Build
+        run: go build -o bin/pulse ./cmd/pulse
+      - name: Graceful shutdown on SIGTERM
+        run: bash scripts/graceful-shutdown-test.sh ./bin/pulse
+
+  container:
+    name: Docker image + security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build --build-arg VERSION=${{ github.sha }} -t pulse:ci .
+      - name: Run container and wait for its HEALTHCHECK
+        run: |
+          docker run -d --name pulse -p 8080:8080 pulse:ci
+          for i in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' pulse)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          docker inspect -f 'health={{.State.Health.Status}} user={{.Config.User}}' pulse
+          [ "$(docker inspect -f '{{.State.Health.Status}}' pulse)" = healthy ]
+          curl -fs localhost:8080/api/targets
+      - name: Scan image for HIGH/CRITICAL vulnerabilities (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: pulse:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+  kubernetes:
+    name: Deploy to Kubernetes (kind) and smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: pulse
+      - name: Build image and load it into the cluster
+        run: |
+          docker build --build-arg VERSION=${{ github.sha }} -t pulse:ci .
+          kind load docker-image pulse:ci --name pulse
+      - name: Apply manifests (Kustomize)
+        run: kubectl apply -k deploy/k8s/overlays/kind
+      - name: Wait for the rollout (readiness probes must pass)
+        run: kubectl -n pulse rollout status deployment/pulse --timeout=180s
+      - name: Smoke test through the Service
+        run: |
+          kubectl -n pulse port-forward service/pulse 8080:80 >/dev/null 2>&1 &
+          for i in $(seq 1 20); do curl -fs localhost:8080/healthz && break; sleep 1; done
+          curl -fs localhost:8080/readyz
+          curl -fs localhost:8080/api/targets | tee targets.json
+          jq -e '.targets[] | select(.name == "pulse-self") | .up == true' targets.json
+          curl -fs localhost:8080/metrics | grep -E '^pulse_target_up'
+      - name: Zero-downtime rolling restart
+        run: |
+          kubectl -n pulse rollout restart deployment/pulse
+          kubectl -n pulse rollout status deployment/pulse --timeout=180s
+          kubectl -n pulse get pods -o wide
+      - name: Debug output on failure
+        if: failure()
+        run: |
+          kubectl -n pulse get all
+          kubectl -n pulse describe pods
+          kubectl -n pulse logs -l app.kubernetes.io/name=pulse --tail=100
+
+  publish:
+    name: Publish image to GHCR
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [container, kubernetes]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          build-args: VERSION=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:sha-${{ github.sha }}

@@ -1,0 +1,9 @@
+{
+  "interval": "30s",
+  "timeout": "5s",
+  "targets": [
+    { "name": "github", "url": "https://github.com" },
+    { "name": "devkit", "url": "https://abdulkadir-252.github.io/devkit/" },
+    { "name": "httpbin-teapot", "url": "https://httpbin.org/status/418", "expectedStatus": 418, "interval": "1m" }
+  ]
+}

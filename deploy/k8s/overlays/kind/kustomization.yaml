@@ -1,0 +1,17 @@
+# Used by CI: deploys the image built in the pipeline (loaded into kind, never pulled).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/abdulkadir-252/pulse
+    newName: pulse
+    newTag: ci
+patches:
+  - target:
+      kind: Deployment
+      name: pulse
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never

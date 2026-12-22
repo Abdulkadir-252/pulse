@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse — status</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1><span class="dot" aria-hidden="true"></span> Pulse</h1>
+    <p id="summary" aria-live="polite">Loading…</p>
+  </header>
+  <main>
+    <table>
+      <thead><tr><th scope="col">Service</th><th scope="col">Status</th><th scope="col">Latency</th><th scope="col">Uptime</th><th scope="col">Last check</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="links"><a href="/api/targets">JSON API</a> · <a href="/metrics">Prometheus metrics</a> · refreshes every 10 s</p>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

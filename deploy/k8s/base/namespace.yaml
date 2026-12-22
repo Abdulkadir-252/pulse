@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pulse
+  labels:
+    # Enforce the "restricted" Pod Security Standard: no root, no privilege escalation.
+    pod-security.kubernetes.io/enforce: restricted
