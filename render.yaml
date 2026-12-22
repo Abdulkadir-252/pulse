@@ -1,0 +1,11 @@
+# Render Blueprint: one free web service built from the Dockerfile. Create it with New > Blueprint.
+services:
+  - type: web
+    name: pulse
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "8080"
