@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -49,6 +50,12 @@ func run(configPath, addr string, logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	// Listen before the first checks run: Pulse may be one of its own targets.
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("http server: %w", err)
+	}
+
 	mon := monitor.New(cfg, nil, logger)
 	monitorDone := make(chan struct{})
 	go func() {
@@ -57,7 +64,6 @@ func run(configPath, addr string, logger *slog.Logger) error {
 	}()
 
 	srv := &http.Server{
-		Addr:              addr,
 		Handler:           server.New(mon, version, logger),
 		ReadHeaderTimeout: 5 * time.Second, // protects against slow-header (Slowloris) clients
 		ReadTimeout:       10 * time.Second,
@@ -65,7 +71,7 @@ func run(configPath, addr string, logger *slog.Logger) error {
 		IdleTimeout:       60 * time.Second,
 	}
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- srv.ListenAndServe() }()
+	go func() { serveErr <- srv.Serve(listener) }()
 
 	select {
 	case err := <-serveErr:
