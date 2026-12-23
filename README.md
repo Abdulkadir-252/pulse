@@ -2,6 +2,8 @@
 
 [![CI/CD](https://github.com/Abdulkadir-252/pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/Abdulkadir-252/pulse/actions/workflows/ci.yml)
 
+**Live demo:** https://pulse-9odx.onrender.com (free hosting: the first visit after a quiet spell takes about a minute)
+
 Pulse checks your HTTP endpoints on a schedule and reports whether they are up, how fast they answer and their recent uptime — as a JSON API, a live status page and **Prometheus metrics**. It is a small Go service built the way production services are run: containerised, deployed to Kubernetes, observable, and shipped by a CI/CD pipeline.
 
 ```
@@ -16,6 +18,7 @@ targets ◄────┤ monitor: one goroutine per target        │
 ## Features
 
 - **Concurrent checks** — one goroutine per target with its own interval and timeout; redirects are not followed, so a redirect to a login page cannot look "up" by accident.
+- **Status page** with an overall banner and a bar for each of the last 60 checks, usable on a phone and with a screen reader.
 - **Prometheus metrics** written in the text exposition format by hand (no dependencies): `pulse_target_up`, `pulse_target_uptime_ratio`, `pulse_checks_total`, `pulse_check_failures_total` and a `pulse_check_duration_seconds` histogram.
 - **Kubernetes-ready** — liveness (`/healthz`) and readiness (`/readyz`, true only after the first round of checks) probes, graceful shutdown on `SIGTERM`, JSON structured logs (`log/slog`) that log state changes rather than every check.
 - **Zero dependencies** — standard library only (Go 1.26+).

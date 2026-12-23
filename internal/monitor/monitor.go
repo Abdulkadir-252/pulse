@@ -29,6 +29,13 @@ type Result struct {
 	Err     string
 }
 
+// Check is one past check, as shown in a target's history.
+type Check struct {
+	At        time.Time `json:"at"`
+	Up        bool      `json:"up"`
+	LatencyMs float64   `json:"latencyMs"`
+}
+
 // Status is a read-only copy of a target's state, safe to hand to other goroutines.
 type Status struct {
 	Name                string    `json:"name"`
@@ -43,6 +50,8 @@ type Status struct {
 	Checks              uint64    `json:"checks"`
 	Failures            uint64    `json:"failures"`
 	Uptime              float64   `json:"uptime"` // 0..1 over the last HistorySize checks
+	// The last HistorySize checks, oldest first.
+	History []Check `json:"history"`
 	// Histogram for Prometheus: cumulative counts per bucket, plus sum and count.
 	BucketCounts []uint64 `json:"-"`
 	LatencySum   float64  `json:"-"`
@@ -55,7 +64,7 @@ type state struct {
 	streak  int
 	checks  uint64
 	fails   uint64
-	history []bool // ring buffer
+	history []Check // ring buffer
 	next    int
 	buckets []uint64
 	sum     float64
@@ -87,7 +96,7 @@ func New(cfg *config.Config, client *http.Client, logger *slog.Logger) *Monitor 
 	}
 	m := &Monitor{client: client, logger: logger, now: time.Now, states: map[string]*state{}, ready: make(chan struct{})}
 	for _, t := range cfg.Targets {
-		m.states[t.Name] = &state{target: t, history: make([]bool, 0, HistorySize), buckets: make([]uint64, len(LatencyBuckets))}
+		m.states[t.Name] = &state{target: t, history: make([]Check, 0, HistorySize), buckets: make([]uint64, len(LatencyBuckets))}
 		m.order = append(m.order, t.Name)
 	}
 	m.pending = len(m.order)
@@ -173,10 +182,11 @@ func (m *Monitor) record(name string, r Result) {
 		s.streak++
 		s.fails++
 	}
+	entry := Check{At: r.At, Up: r.Up, LatencyMs: milliseconds(r.Latency)}
 	if len(s.history) < HistorySize {
-		s.history = append(s.history, r.Up)
+		s.history = append(s.history, entry)
 	} else {
-		s.history[s.next] = r.Up
+		s.history[s.next] = entry
 	}
 	s.next = (s.next + 1) % HistorySize
 	secs := r.Latency.Seconds()
@@ -203,6 +213,18 @@ func (m *Monitor) record(name string, r Result) {
 	}
 }
 
+func milliseconds(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+
+// inOrder copies the ring buffer, oldest check first. The caller must hold the lock.
+func (s *state) inOrder() []Check {
+	out := make([]Check, 0, len(s.history))
+	if len(s.history) == HistorySize {
+		out = append(out, s.history[s.next:]...)
+		return append(out, s.history[:s.next]...)
+	}
+	return append(out, s.history...)
+}
+
 // Ready is closed once every target has been checked at least once.
 func (m *Monitor) Ready() <-chan struct{} { return m.ready }
 
@@ -223,8 +245,8 @@ func (m *Monitor) Snapshot() []Status {
 	out := make([]Status, 0, len(m.states))
 	for _, s := range m.states {
 		up := 0
-		for _, ok := range s.history {
-			if ok {
+		for _, c := range s.history {
+			if c.Up {
 				up++
 			}
 		}
@@ -235,9 +257,9 @@ func (m *Monitor) Snapshot() []Status {
 		out = append(out, Status{
 			Name: s.target.Name, URL: s.target.URL, Up: s.last.Up, Checked: s.checked,
 			LastCheck: s.last.At, LastStatusCode: s.last.Status,
-			LastLatencyMs: float64(s.last.Latency.Microseconds()) / 1000, LastError: s.last.Err,
+			LastLatencyMs: milliseconds(s.last.Latency), LastError: s.last.Err,
 			ConsecutiveFailures: s.streak, Checks: s.checks, Failures: s.fails, Uptime: uptime,
-			BucketCounts: append([]uint64(nil), s.buckets...), LatencySum: s.sum,
+			History: s.inOrder(), BucketCounts: append([]uint64(nil), s.buckets...), LatencySum: s.sum,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

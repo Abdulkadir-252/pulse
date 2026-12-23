@@ -104,6 +104,31 @@ func TestUptimeUsesOnlyRecentHistory(t *testing.T) {
 	}
 }
 
+func TestHistoryIsOldestFirstAndBounded(t *testing.T) {
+	m := newMonitor(target("api", "http://example.invalid"))
+	if h := m.Snapshot()[0].History; h == nil || len(h) != 0 {
+		t.Errorf("history before any check = %v, want an empty list", h)
+	}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < HistorySize+30; i++ {
+		m.record("api", Result{At: start.Add(time.Duration(i) * time.Minute), Up: i%2 == 0, Latency: time.Duration(i) * time.Millisecond})
+	}
+	h := m.Snapshot()[0].History
+	if len(h) != HistorySize {
+		t.Fatalf("history has %d checks, want %d", len(h), HistorySize)
+	}
+	for i, c := range h {
+		n := i + 30 // the first 30 rolled off
+		if !c.At.Equal(start.Add(time.Duration(n)*time.Minute)) || c.Up != (n%2 == 0) || c.LatencyMs != float64(n) {
+			t.Fatalf("history[%d] = %+v, want check number %d", i, c, n)
+		}
+	}
+	h[0].Up = !h[0].Up
+	if m.Snapshot()[0].History[0].Up == h[0].Up {
+		t.Error("changing a snapshot changed the monitor")
+	}
+}
+
 func TestReadyAfterEveryTargetCheckedOnce(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	defer srv.Close()

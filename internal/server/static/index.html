@@ -3,20 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pulse — status</title>
+  <title>Pulse: service status</title>
+  <meta name="description" content="Live status, latency and recent uptime of the monitored services.">
+  <meta name="theme-color" content="#0f1514">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pulse: service status">
+  <meta property="og:description" content="A small uptime monitor in Go, with a status page, JSON API and Prometheus metrics.">
+  <meta property="og:image" content="https://pulse-9odx.onrender.com/preview.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header>
-    <h1><span class="dot" aria-hidden="true"></span> Pulse</h1>
-    <p id="summary" aria-live="polite">Loading…</p>
+    <h1><img src="/icon.svg" alt="" width="34" height="34"> Pulse</h1>
+    <p id="banner" class="banner wait" role="status">Loading…</p>
   </header>
   <main>
-    <table>
-      <thead><tr><th scope="col">Service</th><th scope="col">Status</th><th scope="col">Latency</th><th scope="col">Uptime</th><th scope="col">Last check</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-    <p class="links"><a href="/api/targets">JSON API</a> · <a href="/metrics">Prometheus metrics</a> · refreshes every 10 s</p>
+    <ul id="services"></ul>
+    <p class="links">Updates every 10 seconds. History starts when the monitor starts. <span id="version"></span></p>
+    <p class="links"><a href="/api/targets">JSON API</a> <a href="/metrics">Prometheus metrics</a> <a href="https://github.com/Abdulkadir-252/pulse">Source code</a></p>
   </main>
   <script src="/app.js"></script>
 </body>
